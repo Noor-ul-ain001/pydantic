@@ -2373,18 +2373,35 @@ def test_pydantic_dataclass_applied_twice_preserves_decorators() -> None:
         def serialize_x(self, v: int) -> str:
             return f'x={v}'
 
+        @computed_field
+        @property
+        def doubled(self) -> int:
+            return self.x * 2
+
+        @model_validator(mode='after')
+        def x_must_be_small(self) -> 'Model':
+            if self.x > 100:
+                raise ValueError('x must be small')
+            return self
+
     ReDecorated = pydantic.dataclasses.dataclass(Model)
 
     decorators = ReDecorated.__pydantic_decorators__
     assert 'x_must_be_positive' in decorators.field_validators
     assert 'serialize_x' in decorators.field_serializers
+    assert 'doubled' in decorators.computed_fields
+    assert 'x_must_be_small' in decorators.model_validators
 
     # The field validator should still run:
     with pytest.raises(ValidationError):
         ReDecorated(x=-1)
 
-    # The field serializer should still run:
-    assert TypeAdapter(ReDecorated).dump_python(ReDecorated(x=1)) == {'x': 'x=1'}
+    # The model validator should still run:
+    with pytest.raises(ValidationError):
+        ReDecorated(x=101)
+
+    # The field serializer and computed field should still run:
+    assert TypeAdapter(ReDecorated).dump_python(ReDecorated(x=1)) == {'x': 'x=1', 'doubled': 2}
 
 
 def test_recursive_dataclasses_gh_4509(create_module) -> None:
